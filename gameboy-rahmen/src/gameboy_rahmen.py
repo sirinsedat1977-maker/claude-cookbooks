@@ -49,12 +49,15 @@ ECKE_AUSSEN = 8.0
 FASE_LEISTE = 3.0  # Schraege an der Innenkante der Rahmenleiste
 FASE_AUSSEN = 1.5
 FASE_TASCHE = 0.8
-SCHRIFT = "GAME BOY"
-SCHRIFT_GROESSE = 12.0
+# (Text, Groesse, Buchstabenabstand, Abstand davor, Hoehenversatz)
+SCHRIFT_TEILE = [
+    ("Nintendo", 9.5, 1.3, 0.0, 0.0),
+    ("GAME BOY", 12.0, 1.4, 3.5, 0.0),
+    ("TM", 6.0, 1.2, 1.4, 0.0),
+]
 SCHRIFT_HOCH = 1.0
-SPERRUNG = 1.8  # Abstand zwischen den Buchstaben
-WORTABSTAND = 6.0
-SCHRIFT_DATEI = Path("/usr/share/fonts/opentype/inter/InterDisplay-Bold.otf")
+SCHRIFT_FETT = 0.2  # Buchstaben je Seite so viel dicker
+SCHRIFT_DATEI = Path("/usr/share/fonts/opentype/inter/Inter-ExtraBold.otf")
 
 # --- abgeleitete Masse ---------------------------------------------------------------------
 Z_BG = BODEN + GB_TIEFE  # Hintergrund-Oberflaeche
@@ -190,25 +193,36 @@ def _schluesselloch(x):
     return teile
 
 
+def _wort(text, groesse, sperrung, kw):
+    """Buchstaben einzeln setzen (Unterkante auf y=0); gibt Glyphen und Breite zurueck."""
+    zeichen, x = [], 0.0
+    for ch in text:
+        if ch == " ":
+            x += groesse / 2
+            continue
+        g = bd.Text(ch, groesse, align=(bd.Align.MIN, bd.Align.MIN), **kw)
+        g = bd.offset(g, SCHRIFT_FETT)  # Striche druckbar dick machen
+        bb = g.bounding_box()
+        zeichen.append(bd.Pos(x - bb.min.X, -bb.min.Y, 0) * g)
+        x += bb.size.X + sperrung
+    return zeichen, x - sperrung
+
+
 def _schriftzug():
-    """Schlichte, gesperrte Versalien in neutraler Schrift; jeder Buchstabe einzeln gesetzt,
-    damit keine zwei Buchstaben enger als SPERRUNG zusammenstehen."""
+    """Schriftzug in neutraler Schrift: kleines Wort, grosses Wort, hochgestelltes kleines TM.
+    Jeder Buchstabe einzeln gesetzt, damit nichts zusammenlaeuft."""
     if SCHRIFT_DATEI.exists():
         kw = {"font_path": str(SCHRIFT_DATEI)}
     else:
         kw = {"font_style": bd.FontStyle.BOLD}
-    zeichen, x = [], 0.0
-    for ch in SCHRIFT:
-        if ch == " ":
-            x += WORTABSTAND
-            continue
-        g = bd.Text(ch, SCHRIFT_GROESSE, align=(bd.Align.MIN, C), **kw)
-        bb = g.bounding_box()
-        zeichen.append(bd.Pos(x - bb.min.X, 0, 0) * g)
-        x += bb.size.X + SPERRUNG
-    breite = x - SPERRUNG
-    teile = [bd.Pos(-breite / 2, SCHRIFT_Y, Z_RAND) * bd.extrude(z, SCHRIFT_HOCH) for z in zeichen]
-    return teile
+    teile, x = [], 0.0
+    for text, groesse, sperrung, abstand, hoch in SCHRIFT_TEILE:
+        x += abstand
+        glyphen, breite = _wort(text, groesse, sperrung, kw)
+        teile += [bd.Pos(x, hoch, 0) * g for g in glyphen]
+        x += breite
+    y0 = SCHRIFT_Y - SCHRIFT_TEILE[1][1] * 0.36
+    return [bd.Pos(-x / 2, y0, Z_RAND) * bd.extrude(g, SCHRIFT_HOCH) for g in teile]
 
 
 @model
@@ -279,7 +293,7 @@ def tafel():
     t.material = _pla()
     t.color = "#232428"
     schrift = [f for f in t.faces() if f.center().Z > Z_RAND + 0.01]
-    paint(t, schrift, "#e6e4dc")
+    paint(t, schrift, "#2e3a8f")  # Blau
     return t
 
 
