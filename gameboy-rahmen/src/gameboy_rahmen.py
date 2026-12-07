@@ -453,6 +453,52 @@ def im_standfuss_schraeg():
     return _im_standfuss(DREHUNG, "im_standfuss_schraeg")
 
 
+# --- Druckplatte Bambu Lab H2S (340 x 320 mm): alle Teile in einem Druck ------------------
+BETT_X, BETT_Y = 340.0, 320.0
+BETT_RAND = 3.0  # Abstand zum Bettrand
+TEIL_ABSTAND = 4.0  # Abstand zwischen den Teilen
+
+
+def _an(shape, x0, y0):
+    """Teil so verschieben, dass seine Bounding-Box links unten bei (x0, y0) liegt."""
+    bb = shape.bounding_box()
+    return bd.Pos(x0 - bb.min.X, y0 - bb.min.Y, -bb.min.Z) * shape
+
+
+def _druckplatte(drehung, name):
+    """Tafel links unten; rechts daneben Standfuss und Game-Boy-Passring uebereinander;
+    Modul-Passring ueber der Tafel. Koordinaten: Bett von (0, 0) bis (BETT_X, BETT_Y)."""
+    r, d = BETT_RAND, TEIL_ABSTAND
+    t = (tafel_schraeg() if drehung else tafel()).shape
+    tb = t.bounding_box()
+    teile = [("tafel", _an(t, r, r))]
+    x_rechts = r + tb.size.X + d
+    fuss = bd.Rot(0, 0, 90) * standfuss().shape
+    teile.append(("standfuss", _an(fuss, x_rechts, r)))
+    ringe = {c.label: c for c in passtest().shape.children}
+    fb = fuss.bounding_box()
+    teile.append(("passtest_gameboy", _an(ringe["passtest_gameboy"], x_rechts, r + fb.size.Y + d)))
+    teile.append(("passtest_modul", _an(ringe["passtest_modul"], r, r + tb.size.Y + d)))
+    kinder = []
+    for label, teil in teile:
+        teil.label = label
+        kinder.append(teil)
+        bb = teil.bounding_box()
+        assert bb.min.X >= 0 and bb.min.Y >= 0, label
+        assert bb.max.X <= BETT_X and bb.max.Y <= BETT_Y, f"{label} ragt ueber das Bett"
+    return bd.Compound(children=kinder, label=name)
+
+
+@model
+def druckplatte_h2s_schraeg():
+    return _druckplatte(DREHUNG, "druckplatte_h2s_schraeg")
+
+
+@model
+def druckplatte_h2s_gerade():
+    return _druckplatte(0.0, "druckplatte_h2s_gerade")
+
+
 if __name__ == "__main__":
     tafel()
     standfuss()
@@ -463,3 +509,5 @@ if __name__ == "__main__":
     im_standfuss()
     tafel_schraeg()
     im_standfuss_schraeg()
+    druckplatte_h2s_schraeg()
+    druckplatte_h2s_gerade()
