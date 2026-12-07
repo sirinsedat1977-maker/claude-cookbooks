@@ -9,6 +9,7 @@ in blau, schlichte Schrift, hinten zwei Schlüssellöcher, dazu ein Standfuß (1
 |---|---|---|
 | `druckdateien/0_passtest.stl` | 2 Ringe, 6 mm hoch | zuerst drucken und anprobieren |
 | `druckdateien/1_tafel.stl` | 208 × 208 × 16 mm | Rückseite aufs Bett |
+| `druckdateien/1_tafel_schraeg_10grad.stl` | 231 × 234 × 16 mm | Variante: Inhalt 10° gedreht, braucht Bett ≥ 240 mm |
 | `druckdateien/2_standfuss.stl` | 150 × 85 × 40 mm | wie modelliert |
 
 - PLA, 0,2 mm Schicht, 15–20 % Infill, keine Stützen.

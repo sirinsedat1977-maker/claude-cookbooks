@@ -14,11 +14,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 import gameboy_rahmen as G  # noqa: E402
 
 kopf = float(sys.argv[1]) if len(sys.argv) > 1 else 8.0
-t = G.tafel().shape
+schraeg = len(sys.argv) > 2 and sys.argv[2] == "schraeg"
+t = (G.tafel_schraeg() if schraeg else G.tafel()).shape
+KEY_Y = G.layout(G.DREHUNG if schraeg else 0.0)[4]
 fehler = 0
 for sx in (-1, 1):
     x = sx * G.KEY_X
-    bahn = bd.Pos(x, G.KEY_Y + G.KEY_WEG / 2, G.KEY_HALS_D) * bd.extrude(
+    bahn = bd.Pos(x, KEY_Y + G.KEY_WEG / 2, G.KEY_HALS_D) * bd.extrude(
         bd.SlotOverall(G.KEY_WEG + kopf, kopf, rotation=90), 2.0
     )
     schnitt = t & bahn
@@ -28,7 +30,7 @@ for sx in (-1, 1):
 
 # Materialstaerke ueber dem Dachfirst: Abstand zwischen Kammerdach und Vorderseite
 for sx in (-1, 1):
-    p = bd.Vector(sx * G.KEY_X, G.KEY_Y + G.KEY_WEG / 2, G.KEY_DACH)
+    p = bd.Vector(sx * G.KEY_X, KEY_Y + G.KEY_WEG / 2, G.KEY_DACH)
     deckel = t & bd.Pos(p.X, p.Y, p.Z) * bd.Cylinder(0.05, 40, align=(G.C, G.C, G.MIN))
     dicke = deckel.bounding_box().size.Z if deckel is not None and deckel.solids() else 0.0
     print(f"Material ueber der Kammer bei x={p.X:+.0f}: {dicke:.2f} mm")

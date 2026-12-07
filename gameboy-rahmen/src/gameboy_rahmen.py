@@ -36,6 +36,7 @@ SPIEL = model.param("spiel", 0.4, min=0.1, max=1.5, unit="mm")  # Luft je Seite
 KLEMM = model.param("klemm_uebermass", 0.2, min=0, max=0.6, unit="mm")  # Rippen greifen so weit
 GB_TIEFE = model.param("gameboy_einbettung", 8.0, min=4, max=14, unit="mm")
 MOD_TIEFE = model.param("modul_einbettung", 4.0, min=2, max=7, unit="mm")
+DREHUNG = model.param("drehung_schraeg", 10.0, min=0, max=30, unit="deg")  # Variante
 NEIGUNG = model.param("neigung", 15.0, min=0, max=25, unit="deg")
 
 # --- Tafel ---------------------------------------------------------------------------------
@@ -81,7 +82,6 @@ KEY_HALS_B = 4.5
 KEY_HALS_D = 2.5
 KEY_KAMMER = 2.0  # senkrechter Teil der Kammer ueber dem Hals
 KEY_WEG = 6.0
-KEY_Y = GB_Y + GB_H / 2 + SPIEL + 1.5 + KEY_KOPF / 2  # Mitte des Eingangslochs
 KEY_DACH = KEY_HALS_D + KEY_KAMMER + KEY_KOPF / 2  # hoechster Punkt der Kammer
 
 # Standfuss
@@ -95,6 +95,26 @@ NUT_SPIEL = 0.3
 NUT_B = Z_RAND + 2 * NUT_SPIEL
 
 C, MIN = bd.Align.CENTER, bd.Align.MIN
+
+
+def layout(drehung):
+    """Masse der Tafel, wenn der Inhalt (Game Boy + Module) um 'drehung' Grad gedreht ist
+    (positiv = oben nach links). Gibt Breite, Hoehe, Inhaltsgroesse und Schluesselloch-Hoehe."""
+    a = math.radians(drehung)
+    bw = INHALT_B * math.cos(a) + GB_H * math.sin(a)
+    bh = GB_H * math.cos(a) + INHALT_B * math.sin(a)
+    w = bw + 2 * PAD + 2 * RAND
+    h = bh + 2 * PAD + RAND + RAND_U
+    key_y = Y_MITTE + bh / 2 + SPIEL + 1.5 + KEY_KOPF / 2
+    return w, h, bw, bh, key_y
+
+
+def platz(drehung, x, y):
+    """Lage eines Teils mit Mitte (x, y) im ungedrehten Inhalt, nach der Drehung."""
+    return bd.Pos(0, Y_MITTE, 0) * bd.Rot(0, 0, drehung) * bd.Pos(x, y - Y_MITTE, 0)
+
+
+KEY_Y = layout(0)[4]
 
 
 def _pla():
@@ -160,8 +180,9 @@ def mod_rippen(z0, z1):
     return [_rippe(x, y, z0, z1) for x, y in punkte]
 
 
-def _schluesselloch(x):
+def _schluesselloch(x, key_y=None):
     """Hohlraum eines Schluessellochs, von der Rueckseite (z=0) aus."""
+    KEY_Y = layout(0)[4] if key_y is None else key_y  # noqa: N806
     teile = []
     for y, durch in ((KEY_Y, True), (KEY_Y + KEY_WEG, False)):
         z_unten = -0.5 if durch else KEY_HALS_D
@@ -208,7 +229,7 @@ def _wort(text, groesse, sperrung, kw):
     return zeichen, x - sperrung
 
 
-def _schriftzug():
+def _schriftzug(schrift_y=SCHRIFT_Y):
     """Schriftzug in neutraler Schrift: kleines Wort, grosses Wort, hochgestelltes kleines TM.
     Jeder Buchstabe einzeln gesetzt, damit nichts zusammenlaeuft."""
     if SCHRIFT_DATEI.exists():
@@ -221,13 +242,15 @@ def _schriftzug():
         glyphen, breite = _wort(text, groesse, sperrung, kw)
         teile += [bd.Pos(x, hoch, 0) * g for g in glyphen]
         x += breite
-    y0 = SCHRIFT_Y - SCHRIFT_TEILE[1][1] * 0.36
+    y0 = schrift_y - SCHRIFT_TEILE[1][1] * 0.36
     return [bd.Pos(-x / 2, y0, Z_RAND) * bd.extrude(g, SCHRIFT_HOCH) for g in teile]
 
 
-@model
-def tafel():
+def tafel_bauen(drehung, name):
+    """Die Tafel; der Inhalt um 'drehung' Grad gedreht (0 = Original)."""
     from cad.build123d import paint
+
+    W, H, _, bh, key_y = layout(drehung)  # noqa: N806
 
     t = bd.extrude(bd.RectangleRounded(W, H, ECKE_AUSSEN), Z_RAND)
     t = t.chamfer(FASE_AUSSEN, None, t.edges().group_by(bd.Axis.Z)[-1])
@@ -250,19 +273,21 @@ def tafel():
 
     # Einbettungen und Griffmulden
     z_gb, z_mod = Z_BG - GB_TIEFE, Z_BG - MOD_TIEFE
-    schnitte = [bd.Pos(GB_X, GB_Y, 0) * gb_form(GB_B, GB_H, z_gb, Z_BG + 1, SPIEL)]
+    schnitte = [platz(drehung, GB_X, GB_Y) * gb_form(GB_B, GB_H, z_gb, Z_BG + 1, SPIEL)]
     schnitte.append(
-        bd.Pos(GB_X + GB_B / 2 + SPIEL, GB_Y, z_gb)
+        platz(drehung, GB_X, GB_Y)
+        * bd.Pos(GB_B / 2 + SPIEL, 0, z_gb)
         * bd.Cylinder(GRIFF_GB, GB_TIEFE + 1, align=(C, C, MIN))
     )
     for y in MOD_YS:
-        schnitte.append(bd.Pos(MOD_X, y, 0) * mod_form(MOD_B, MOD_H, z_mod, Z_BG + 1, SPIEL))
+        schnitte.append(platz(drehung, MOD_X, y) * mod_form(MOD_B, MOD_H, z_mod, Z_BG + 1, SPIEL))
         schnitte.append(
-            bd.Pos(MOD_X - MOD_B / 2 - SPIEL, y, z_mod)
+            platz(drehung, MOD_X, y)
+            * bd.Pos(-MOD_B / 2 - SPIEL, 0, z_mod)
             * bd.Cylinder(GRIFF_MOD, MOD_TIEFE + 1, align=(C, C, MIN))
         )
     for sx in (-1, 1):
-        schnitte += _schluesselloch(sx * KEY_X)
+        schnitte += _schluesselloch(sx * KEY_X, key_y)
     t = t - schnitte
 
     # feine Fase an allen Taschenkanten
@@ -277,24 +302,34 @@ def tafel():
 
     # Klemmrippen (enden unter der Fase), Schriftzug
     for r in gb_rippen(z_gb, Z_BG - FASE_TASCHE - 0.2):
-        t = t + bd.Pos(GB_X, GB_Y, 0) * r
+        t = t + platz(drehung, GB_X, GB_Y) * r
     for y in MOD_YS:
         for r in mod_rippen(z_mod, Z_BG - FASE_TASCHE - 0.2):
-            t = t + bd.Pos(MOD_X, y, 0) * r
-    for z in _schriftzug():
+            t = t + platz(drehung, MOD_X, y) * r
+    for z in _schriftzug(-H / 2 + RAND_U / 2):
         t = t + z
 
     bb = t.bounding_box()
     assert abs(bb.size.X - W) < 0.01 and abs(bb.size.Y - H) < 0.01
     assert Z_BG - KEY_DACH >= 1.5, "zu wenig Material ueber den Schluesselloechern"
-    assert KEY_Y - KEY_KOPF / 2 > GB_Y + GB_H / 2 + SPIEL, "Schluesselloch unter der Tasche"
+    assert key_y - KEY_KOPF / 2 > Y_MITTE + bh / 2 + SPIEL, "Schluesselloch unter der Tasche"
 
-    t.label = "tafel"
+    t.label = name
     t.material = _pla()
     t.color = "#232428"
     schrift = [f for f in t.faces() if f.center().Z > Z_RAND + 0.01]
     paint(t, schrift, "#2e3a8f")  # Blau
     return t
+
+
+@model
+def tafel():
+    return tafel_bauen(0.0, "tafel")
+
+
+@model
+def tafel_schraeg():
+    return tafel_bauen(DREHUNG, "tafel_schraeg")
 
 
 def _fuss_punkte():
@@ -365,20 +400,20 @@ def modul_platzhalter():
     return k
 
 
-def _bestueckt():
+def _bestueckt(drehung=0.0):
     """Tafel mit Game Boy und zwei Modulen, in Tafel-Koordinaten."""
-    t = tafel().shape
-    g = bd.Pos(GB_X, GB_Y, Z_BG - GB_TIEFE) * gameboy_platzhalter().shape
+    t = (tafel_schraeg() if drehung else tafel()).shape
+    g = platz(drehung, GB_X, GB_Y) * bd.Pos(0, 0, Z_BG - GB_TIEFE) * gameboy_platzhalter().shape
     m = modul_platzhalter().shape
-    m1 = bd.Pos(MOD_X, MOD_YS[0], Z_BG - MOD_TIEFE) * m
-    m2 = bd.Pos(MOD_X, MOD_YS[1], Z_BG - MOD_TIEFE) * m
+    m1 = platz(drehung, MOD_X, MOD_YS[0]) * bd.Pos(0, 0, Z_BG - MOD_TIEFE) * m
+    m2 = platz(drehung, MOD_X, MOD_YS[1]) * bd.Pos(0, 0, Z_BG - MOD_TIEFE) * m
     t.label, g.label, m1.label, m2.label = "tafel", "gameboy", "modul_oben", "modul_unten"
     return [t, g, m1, m2]
 
 
-def _aufrecht():
+def _aufrecht(drehung=0.0):
     """Tafel aufrichten: Front nach -Y, oben = +Z, vordere Unterkante auf der X-Achse."""
-    return bd.Pos(0, Z_RAND, H / 2) * bd.Rot(90, 0, 0)
+    return bd.Pos(0, Z_RAND, layout(drehung)[1] / 2) * bd.Rot(90, 0, 0)
 
 
 @model
@@ -391,22 +426,31 @@ def an_der_wand():
     return bd.Compound(children=teile, label="an_der_wand")
 
 
-@model
-def im_standfuss():
+def _im_standfuss(drehung, name):
     a = math.radians(NEIGUNG)
     _, f = _fuss_punkte()
     y0 = f[0] + NUT_SPIEL * math.cos(a)
     z0 = f[1] - NUT_SPIEL * math.sin(a)
-    platz = bd.Pos(0, y0, z0) * bd.Rot(-NEIGUNG, 0, 0) * _aufrecht()
+    lage = bd.Pos(0, y0, z0) * bd.Rot(-NEIGUNG, 0, 0) * _aufrecht(drehung)
     teile = []
-    for t in _bestueckt():
-        p = platz * t
+    for t in _bestueckt(drehung):
+        p = lage * t
         p.label = t.label
         teile.append(p)
     fuss = standfuss().shape
     fuss.label = "standfuss"
     teile.append(fuss)
-    return bd.Compound(children=teile, label="im_standfuss")
+    return bd.Compound(children=teile, label=name)
+
+
+@model
+def im_standfuss():
+    return _im_standfuss(0.0, "im_standfuss")
+
+
+@model
+def im_standfuss_schraeg():
+    return _im_standfuss(DREHUNG, "im_standfuss_schraeg")
 
 
 if __name__ == "__main__":
@@ -417,3 +461,5 @@ if __name__ == "__main__":
     modul_platzhalter()
     an_der_wand()
     im_standfuss()
+    tafel_schraeg()
+    im_standfuss_schraeg()
